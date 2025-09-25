@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitlab
+  namespace: gitlab
+  labels:
+    app: gitlab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gitlab
+  template:
+    metadata:
+      labels:
+        app: gitlab
+    spec:
+      containers:
+        - name: gitlab
+          image: gitlab/gitlab-ce:latest
+          securityContext:
+            privileged: true
+            runAsUser: 0
+          ports:
+            - containerPort: 80
+            - containerPort: 443
+            - containerPort: 22
+          env:
+            # GitLab Omnibus configuration
+            - name: GITLAB_OMNIBUS_CONFIG
+              value: |
+                external_url 'http://gitlab.2c7b0aab3ee726e5af6081133e2679b4.ru'
+                gitlab_rails['gitlab_ssh_host'] = 'gitlab.2c7b0aab3ee726e5af6081133e2679b4.ru'
+                gitlab_rails['gitlab_shell_ssh_port'] = 22
+                
+                gitlab_rails['smtp_enable'] = true
+                gitlab_rails['smtp_address'] = "smtp.gmail.com"
+                gitlab_rails['smtp_port'] = 587
+                gitlab_rails['smtp_user_name'] = ENV['SMTP_USER']
+                gitlab_rails['smtp_password'] = ENV['SMTP_PASSWORD']
+                gitlab_rails['smtp_domain'] = "gmail.com"
+                gitlab_rails['smtp_authentication'] = "login"
+                gitlab_rails['smtp_enable_starttls_auto'] = true
+                gitlab_rails['smtp_tls'] = false
+
+                gitlab_rails['gitlab_email_from'] = ENV['SMTP_USER']
+                gitlab_rails['gitlab_email_display_name'] = 'GitLab'
+                gitlab_rails['gitlab_email_reply_to'] = ENV['SMTP_USER']
+            # Постоянный root-пароль через Secret
+            - name: GITLAB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-secrets
+                  key: root-password
+            - name: SMTP_USER
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-secrets
+                  key: smtp_user_name
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-secrets
+                  key: smtp_password
+          volumeMounts:
+            - name: gitlab-data
+              mountPath: /var/opt/gitlab
+            - name: gitlab-config
+              mountPath: /etc/gitlab
+            - name: gitlab-logs
+              mountPath: /var/log/gitlab
+          resources:
+            requests:
+              memory: "4Gi"
+              cpu: "2000m"
+            limits:
+              memory: "12Gi"   # увеличенный лимит
+              cpu: "4000m"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 300
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 300
+            periodSeconds: 30
+      volumes:
+        - name: gitlab-data
+          persistentVolumeClaim:
+            claimName: gitlab-data-pvc
+        - name: gitlab-config
+          persistentVolumeClaim:
+            claimName: gitlab-config-pvc
+        - name: gitlab-logs
+          persistentVolumeClaim:
+            claimName: gitlab-logs-pvc
